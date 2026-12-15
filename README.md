@@ -1,19 +1,25 @@
-# Fastest Nested JSON Flattener to Dotted CSV
+# json-flattener-fast
 
-[![make.fun competition](https://make.fun/badge/u-bryanphan-fastest-nested-json-flattener-to-dotted-edb791ce.svg)](https://make.fun/bounty/u-bryanphan-fastest-nested-json-flattener-to-dotted-edb791ce)
+[![make.fun bounty](https://make.fun/badge/u-bryanphan-fastest-nested-json-flattener-to-dotted-edb791ce.svg)](https://make.fun/bounty/u-bryanphan-fastest-nested-json-flattener-to-dotted-edb791ce)
 [![rank](https://make.fun/badge/u-bryanphan-fastest-nested-json-flattener-to-dotted-edb791ce/zhangzy3g-code/json-flattener-fast/rank.svg)](https://make.fun/bounty/u-bryanphan-fastest-nested-json-flattener-to-dotted-edb791ce)
 [![reward](https://make.fun/badge/u-bryanphan-fastest-nested-json-flattener-to-dotted-edb791ce/zhangzy3g-code/json-flattener-fast/reward.svg)](https://make.fun/bounty/u-bryanphan-fastest-nested-json-flattener-to-dotted-edb791ce)
 
-Flattens a JSON array of nested objects into a dotted-column CSV table,
-in pure Node.js (standard library only). Entry for the
-[make.fun competition](https://make.fun/bounty/u-bryanphan-fastest-nested-json-flattener-to-dotted-edb791ce).
+Fastest Nested JSON Flattener to Dotted CSV — a make.fun program/v1 (Node.js 22) entry.
 
-Approach: `JSON.parse` the single input file, recursively walk each row
-into a null-prototype object keyed by dotted column name (so keys like
-`__proto__` and `constructor` are safe), escaping each present cell once
-at flatten time — strings and compact-JSON arrays get RFC 4180 quoting
-only when they hold a comma, quote, LF or CR; numbers and booleans are
-written as `JSON.stringify` writes them; null and missing fields are
-empty cells, and empty objects name no column. Column names are sorted
-with JavaScript's default string order for the header, rows keep input
-order, and the whole table is joined and written with LF line ends.
+`main.ts` reads the single JSON file in `/input` (or `$MAKEFUN_INPUT_DIR`), flattens each
+object in the top-level array into dotted columns (`user.name`, `a.b.c`), keeps arrays as
+compact JSON text, writes null/missing fields as empty cells, sorts all column names with
+JavaScript's default string order for the header, and writes RFC 4180-style CSV (LF line
+ends, quotes only where a field holds a comma, quote, LF or CR) to the matching `.out`
+file in `/output` (or `$MAKEFUN_OUTPUT_DIR`).
+
+Implementation notes: one `JSON.parse`, a single recursive flattening walk per row, a
+null-prototype dictionary for column registration and indexing (so `__proto__` and
+`constructor` are ordinary column names), pre-quoted cells, and one reused row buffer
+joined per line. No dependencies; Node.js standard library only.
+
+Run it with:
+
+```sh
+node main.ts
+```

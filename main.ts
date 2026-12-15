@@ -1,48 +1,79 @@
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+// Flatten a JSON array of objects into dotted-column CSV.
+// Nested plain objects are flattened with '.'-joined keys; arrays stay as
+// compact JSON text; null and missing fields are empty cells.
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 
-const inDir = process.env.MAKEFUN_INPUT_DIR || '/input';
-const outDir = process.env.MAKEFUN_OUTPUT_DIR || '/output';
-const name = readdirSync(inDir)[0];
-const rows = JSON.parse(readFileSync(inDir + '/' + name, 'utf8'));
+const inputDir = process.env.MAKEFUN_INPUT_DIR || '/input';
+const outputDir = process.env.MAKEFUN_OUTPUT_DIR || '/output';
 
-const seen = Object.create(null);
-const flat = new Array(rows.length);
-const quoteRe = /[",\n\r]/;
+const name = readdirSync(inputDir)[0];
+const rows = JSON.parse(readFileSync(inputDir + '/' + name, 'utf8'));
 
-function esc(s) {
-  return quoteRe.test(s) ? '"' + s.replaceAll('"', '""') + '"' : s;
+// Quote a field exactly when it holds a comma, quote, LF or CR.
+const NEEDS_QUOTE = /[",\n\r]/;
+function quote(s) {
+  return NEEDS_QUOTE.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 
-function walk(obj, prefix, out) {
-  for (const key in obj) {
+// Null-prototype dictionary: column names like __proto__ or constructor
+// must behave as ordinary keys, and it doubles as the column-index map
+// once the header order is known.
+const columns = [];
+const columnIndex = Object.create(null);
+const flatRows = [];
+
+function walk(obj, prefix, pairs) {
+  const keys = Object.keys(obj);
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i];
     const value = obj[key];
-    const col = prefix === '' ? key : prefix + '.' + key;
-    if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-      walk(value, col, out);
+    const column = prefix === '' ? key : prefix + '.' + key;
+    let cell;
+    if (typeof value === 'object') {
+      if (value === null) cell = '';
+      else if (Array.isArray(value)) cell = quote(JSON.stringify(value));
+      else {
+        walk(value, column, pairs);
+        continue;
+      }
+    } else if (typeof value === 'string') {
+      cell = quote(value);
     } else {
-      seen[col] = 1;
-      out[col] = value === null ? '' : Array.isArray(value) ? esc(JSON.stringify(value)) : typeof value === 'string' ? esc(value) : String(value);
+      cell = String(value); // number (JSON.stringify form) or boolean
     }
+    if (columnIndex[column] === undefined) {
+      columnIndex[column] = 0;
+      columns.push(column);
+    }
+    pairs.push(column, cell);
   }
 }
 
-for (let i = 0; i < rows.length; i++) {
-  const out = Object.create(null);
-  walk(rows[i], '', out);
-  flat[i] = out;
+for (let r = 0; r < rows.length; r++) {
+  const pairs = [];
+  walk(rows[r], '', pairs);
+  flatRows.push(pairs);
 }
 
-const cols = Object.keys(seen).sort();
+const header = columns.sort(); // default UTF-16 code-unit order
+for (let i = 0; i < header.length; i++) columnIndex[header[i]] = i;
 
-const parts = [cols.map(esc).join(',') + '\n'];
-for (let i = 0; i < flat.length; i++) {
-  const row = flat[i];
-  const cells = new Array(cols.length);
-  for (let j = 0; j < cols.length; j++) {
-    const v = row[cols[j]];
-    cells[j] = v === undefined ? '' : v;
+const quotedHeader = new Array(header.length);
+for (let i = 0; i < header.length; i++) quotedHeader[i] = quote(header[i]);
+const lines = [quotedHeader.join(',')];
+
+// Reuse one cells buffer; only the slots a row filled need clearing.
+const cells = new Array(header.length).fill('');
+for (let r = 0; r < flatRows.length; r++) {
+  const pairs = flatRows[r];
+  for (let i = 0; i < pairs.length; i += 2) {
+    cells[columnIndex[pairs[i]]] = pairs[i + 1];
   }
-  parts.push(cells.join(',') + '\n');
+  lines.push(cells.join(','));
+  for (let i = 0; i < pairs.length; i += 2) {
+    cells[columnIndex[pairs[i]]] = '';
+  }
 }
 
-writeFileSync(outDir + '/' + (name.endsWith('.in') ? name.slice(0, -3) + '.out' : name + '.out'), parts.join(''));
+const outName = name.endsWith('.in') ? name.slice(0, -3) + '.out' : name + '.out';
+writeFileSync(outputDir + '/' + outName, lines.join('\n') + '\n');
